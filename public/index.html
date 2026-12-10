@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tiny Tasks</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Tiny Tasks</h1>
+      <form id="add-form">
+        <label for="title" class="sr-only">New task</label>
+        <input id="title" placeholder="What needs doing?" maxlength="200" autocomplete="off" required />
+        <button type="submit">Add</button>
+      </form>
+      <p id="error" role="alert" hidden></p>
+      <ul id="tasks"></ul>
+      <p id="empty" class="muted" hidden>Nothing to do. Add a task above.</p>
+      <p id="count" class="muted"></p>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>
