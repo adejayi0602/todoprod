@@ -6,4 +6,5 @@ coverage/
 .env.*
 .DS_Store
 .vscode/*
-.idea/
+.idea/*
+doc.txt
