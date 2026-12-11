@@ -2,13 +2,15 @@
 
 A tiny to-do list: add tasks, tick them off, delete them. One small API and one web page.
 
-This repo is a practice ground for DevOps. It deliberately has **no** Dockerfile, CI, deployment or monitoring. You add those yourself, one stage at a time (see [the roadmap](#devops-roadmap) below).
+This repo is a practice ground for DevOps, built up one stage at a time (see [the roadmap](#devops-roadmap) below).
+
+**Live:** https://todoprod-0-2-0.onrender.com (version 0.2.0, see [Deploy](#deploy))
 
 ## What's inside
 
 ```
 src/
-  app.ts       the API: GET, POST, PATCH, DELETE /api/tasks, and serves public/
+  app.ts       the API: /healthz and /api/tasks, and serves public/
   store.ts     where tasks are kept (in memory for now)
   server.ts    starts the app on PORT (default 3000)
 public/
@@ -16,7 +18,12 @@ public/
   app.js       the page's JavaScript (plain JS, no build step)
   style.css
 test/
-  app.test.ts  7 API tests
+  app.test.ts  8 API tests
+.github/workflows/
+  ci.yml       typecheck, test and build on every push
+Dockerfile           builds the production image
+docker-compose.yml   runs the image locally with a health check
+gclog.sh             logs Docker in to ghcr.io (asks for your token)
 ```
 
 Stack: Node.js 22, TypeScript, Express 5, Vitest + Supertest.
@@ -28,6 +35,14 @@ You need Node.js 22 (`node -v`).
 ```sh
 npm install
 npm run dev          # http://localhost:3000, restarts when you change code
+```
+
+Or run it in Docker, the same way it runs in production:
+
+```sh
+docker compose up -d --build   # http://localhost:3000
+docker compose ps              # shows (healthy) once /healthz answers
+docker compose down            # stop it
 ```
 
 ## Other commands
@@ -45,6 +60,7 @@ Tasks are kept in memory, so restarting the app empties the list. Making them la
 
 | Method | Path | Body | Result |
 |---|---|---|---|
+| `GET` | `/healthz` | | `200` and `{ "status": "ok" }` (for health checks) |
 | `GET` | `/api/tasks` | | `200` and a list of tasks |
 | `POST` | `/api/tasks` | `{ "title": "Buy milk" }` | `201` and the new task |
 | `PATCH` | `/api/tasks/:id` | `{ "done": true }` | `200` and the updated task |
@@ -52,9 +68,63 @@ Tasks are kept in memory, so restarting the app empties the list. Making them la
 
 Errors look like `{ "error": "Task not found." }`, with a `400` or `404` status.
 
+## Deploy
+
+The app runs on [Render](https://render.com) as a free web service, from the Docker image on GitHub Container Registry. Render never sees the code: it pulls the image and runs it.
+
+```
+your Mac ──docker push──▶ ghcr.io ──pull──▶ Render ──▶ https://todoprod-0-2-0.onrender.com
+```
+
+| Setting | Value |
+|---|---|
+| Live URL | https://todoprod-0-2-0.onrender.com |
+| Service type | Web Service, from an existing image, free instance |
+| Image | `ghcr.io/adejayi0602/todoprod:0.2.0` (public package) |
+| Environment | `PORT=3000` |
+| Health check path | `/healthz` |
+
+Render points at a **version tag**, not `latest`, so you always know which code is live and can go back to an earlier version.
+
+### Release a new version
+
+1. Bump `"version"` in `package.json` (for example `0.2.0` → `0.3.0`), then update the lock file and commit:
+   ```sh
+   npm install --package-lock-only
+   git add package.json package-lock.json
+   git commit -m "chore: set version to 0.3.0"
+   ```
+2. Build, tag and push the image (run `./gclog.sh` first if Docker isn't logged in to ghcr.io):
+   ```sh
+   docker compose build
+   docker tag tiny-tasks:latest ghcr.io/adejayi0602/todoprod:0.3.0
+   docker tag tiny-tasks:latest ghcr.io/adejayi0602/todoprod:latest
+   docker push ghcr.io/adejayi0602/todoprod:0.3.0
+   docker push ghcr.io/adejayi0602/todoprod:latest
+   ```
+3. In Render, open the service's **Settings**, change the image tag to the new version, save, and deploy.
+4. Check it:
+   ```sh
+   curl -i https://todoprod-0-2-0.onrender.com/healthz   # 200 and {"status":"ok"}
+   ```
+
+Never push a different image under a version number that is already deployed. Fix mistakes with a new version (for example `0.3.1`).
+
+### Roll back
+
+In Render's **Settings**, change the image tag back to the previous version (for example `0.1.0`) and deploy. Every pushed version stays on ghcr.io.
+
+### Known limits
+
+- **The free plan sleeps** after about 15 minutes without visits. The next visit takes 30–60 seconds while it starts again.
+- **Tasks are kept in memory.** They're lost whenever the app restarts, sleeps or is redeployed. Stage 8 fixes this with PostgreSQL.
+- **Deploys are manual.** Stage 5 automates building and pushing the image. Calling Render's deploy hook from that workflow would make deploys automatic too.
+
 ## DevOps roadmap
 
 Do these in order. Each one is small, and each makes the next one possible.
+
+**Progress:** stages 3, 4 and 6 are done. Stage 5 is done by hand so far (see [Release a new version](#release-a-new-version)), and `/healthz` from stage 7 is in.
 
 1. **Plan:** create 3–4 GitHub issues (one per stage below), add them to a project board, and protect `main` so changes go through pull requests.
 2. **Code:** do every change from here on in a branch, with a pull request that says `Closes #<issue>`.
