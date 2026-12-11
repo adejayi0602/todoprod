@@ -4,7 +4,7 @@ A tiny to-do list: add tasks, tick them off, delete them. One small API and one 
 
 This repo is a practice ground for DevOps, built up one stage at a time (see [the roadmap](#devops-roadmap) below).
 
-**Live:** https://todoprod-0-2-0.onrender.com (version 0.2.0, see [Deploy](#deploy))
+**Live:** https://todoprod-0-2-0.onrender.com (released automatically from version tags, see [Deploy](#deploy))
 
 ## What's inside
 
@@ -21,6 +21,7 @@ test/
   app.test.ts  13 API tests
 .github/workflows/
   ci.yml       typecheck, test and build on every push
+  release.yml  on a v*.*.* tag: test, build and push the image, deploy to Render
 Dockerfile           builds the production image
 docker-compose.yml   runs the image locally with a health check
 gclog.sh             logs Docker in to ghcr.io (asks for your token)
@@ -77,59 +78,78 @@ Errors look like `{ "error": "Task not found." }`, with a `400` or `404` status.
 
 The app runs on [Render](https://render.com) as a free web service, from the Docker image on GitHub Container Registry. Render never sees the code: it pulls the image and runs it.
 
+Releases are **automatic**: pushing a version tag such as `v0.4.0` runs [release.yml](.github/workflows/release.yml), which tests, builds and pushes the image, then tells Render to deploy it.
+
 ```
-your Mac ──docker push──▶ ghcr.io ──pull──▶ Render ──▶ https://todoprod-0-2-0.onrender.com
+git push origin v0.4.0
+   │
+   ▼  GitHub Actions: release.yml
+   1. typecheck, test, build           (stops here if anything fails)
+   2. check the tag matches package.json
+   3. build the image, push ghcr.io/adejayi0602/todoprod:0.4.0 and :latest
+   4. call Render's deploy hook with the new image
+   │
+   ▼
+Render pulls 0.4.0 and deploys it ──▶ https://todoprod-0-2-0.onrender.com
 ```
 
 | Setting | Value |
 |---|---|
 | Live URL | https://todoprod-0-2-0.onrender.com |
 | Service type | Web Service, from an existing image, free instance |
-| Image | `ghcr.io/adejayi0602/todoprod:0.2.0` (public package) |
+| Image | `ghcr.io/adejayi0602/todoprod:<version>`, set by each release (public package) |
 | Environment | `PORT=3000` |
 | Health check path | `/healthz` |
+| Render Auto-Deploy | **Off**, on purpose: GitHub decides when to deploy, through the deploy hook |
 
-Render points at a **version tag**, not `latest`, so you always know which code is live and can go back to an earlier version.
+Each release deploys a **version tag**, not `latest`, so you always know which code is live and can go back to an earlier version.
+
+#### What the release workflow needs (set up once)
+
+- **GitHub secret `RENDER_DEPLOY_HOOK_URL`:** the deploy hook URL from Render (**Settings → Deploy Hook**). Keep it secret: anyone with it can redeploy the app.
+- **Package access:** on GitHub, **Packages → todoprod → Package settings → Manage Actions access** gives the `todoprod` repository the **Write** role, so the workflow can push images.
 
 ### Release a new version
 
-1. Bump `"version"` in `package.json` (for example `0.2.0` → `0.3.0`), then update the lock file and commit:
+1. On a branch, make your change and bump the version in `package.json` and `package-lock.json`:
    ```sh
-   npm install --package-lock-only
-   git add package.json package-lock.json
-   git commit -m "chore: set version to 0.3.0"
+   npm version minor --no-git-tag-version   # 0.3.0 → 0.4.0 (use patch for a bug fix)
    ```
-2. Build, tag and push the image (run `./gclog.sh` first if Docker isn't logged in to ghcr.io):
+2. Commit, push, open a pull request, and merge once CI is green.
+3. Tag the merged code on `main` and push the tag. This is the step that releases:
    ```sh
-   docker compose build
-   docker tag tiny-tasks:latest ghcr.io/adejayi0602/todoprod:0.3.0
-   docker tag tiny-tasks:latest ghcr.io/adejayi0602/todoprod:latest
-   docker push ghcr.io/adejayi0602/todoprod:0.3.0
-   docker push ghcr.io/adejayi0602/todoprod:latest
+   git checkout main && git pull
+   git tag v0.4.0
+   git push origin v0.4.0
    ```
-3. In Render, open the service's **Settings**, change the image tag to the new version, save, and deploy.
-4. Check it:
+4. Watch **GitHub → Actions → Release**. When it's green, check the live app:
    ```sh
    curl -i https://todoprod-0-2-0.onrender.com/healthz   # 200 and {"status":"ok"}
    ```
 
-Never push a different image under a version number that is already deployed. Fix mistakes with a new version (for example `0.3.1`).
+The tag must match the version in `package.json` (`v0.4.0` ↔ `0.4.0`), or the workflow stops before building anything. Not every merge needs a release: merge as often as you like, and push a tag only when you want that code live.
+
+Never reuse a version number that has already been released. Fix mistakes with a new version (for example `0.4.1`).
+
+#### Release by hand (fallback)
+
+If GitHub Actions is down, you can still release from your Mac: run `./gclog.sh`, then `docker compose build`, tag the image as `ghcr.io/adejayi0602/todoprod:<version>` and `:latest`, push both, and set the new tag in Render's **Settings**.
 
 ### Roll back
 
-In Render's **Settings**, change the image tag back to the previous version (for example `0.1.0`) and deploy. Every pushed version stays on ghcr.io.
+In Render's **Settings**, change the image tag back to the previous version (for example `0.2.0`) and deploy. Every released version stays on ghcr.io. Then fix the problem and release a new version as usual.
 
 ### Known limits
 
 - **The free plan sleeps** after about 15 minutes without visits. The next visit takes 30–60 seconds while it starts again.
-- **Tasks are kept in memory.** They're lost whenever the app restarts, sleeps or is redeployed. Stage 8 fixes this with PostgreSQL.
-- **Deploys are manual.** Stage 5 automates building and pushing the image. Calling Render's deploy hook from that workflow would make deploys automatic too.
+- **Tasks and history are kept in memory.** They're lost whenever the app restarts, sleeps or is redeployed. Stage 8 fixes this with PostgreSQL.
+- **Reminders only work while the page is open** in a browser tab.
 
 ## DevOps roadmap
 
 Do these in order. Each one is small, and each makes the next one possible.
 
-**Progress:** stages 3, 4 and 6 are done. Stage 5 is done by hand so far (see [Release a new version](#release-a-new-version)), and `/healthz` from stage 7 is in.
+**Progress:** stages 3–6 are done, and releases deploy automatically (see [Deploy](#deploy)). From stage 7, `/healthz` is in.
 
 1. **Plan:** create 3–4 GitHub issues (one per stage below), add them to a project board, and protect `main` so changes go through pull requests.
 2. **Code:** do every change from here on in a branch, with a pull request that says `Closes #<issue>`.
