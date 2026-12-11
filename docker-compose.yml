@@ -1,0 +1,20 @@
+# Runs Tiny Tasks with one command: docker compose up -d
+# Stage 8 of the roadmap adds a Postgres service here.
+services:
+  app:
+    build: .                      # build from the Dockerfile in this folder
+    image: tiny-tasks:latest
+    container_name: tiny-tasks
+    init: true                    # so the app stops cleanly on Ctrl+C / docker compose down
+    ports:
+      - "3000:3000"               # your Mac's port : the container's port
+    environment:
+      PORT: "3000"
+      NODE_ENV: production
+    restart: unless-stopped       # restart if it crashes, but not after you stop it
+    healthcheck:                  # Docker marks the container "healthy" once the API answers
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/tasks"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
