@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]                         # Tag which start the release
+
+permissions:
+  contents: read
+  packages: write                         # push images to ghcr.io
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # The same checks as ci.yml: never release code that fails them.
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  release:
+    needs: test                           # only release if the tests passed
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/adejayi0602/todoprod
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the tag matches package.json
+        id: version
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"      # v0.3.0 → 0.3.0
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "$PKG" ]; then
+            echo "Tag is $TAG but package.json says $PKG" >&2
+            exit 1
+          fi
+          echo "version=$TAG" >> "$GITHUB_OUTPUT"   # read later as steps.version.outputs.version
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}   # GitHub's built-in token: no personal token needed
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:latest
+
+      - name: Deploy to Render
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          curl -fsS -X POST \
+            "${{ secrets.RENDER_DEPLOY_HOOK_URL }}&imgURL=$(printf %s "$IMAGE:$VERSION" | jq -sRr @uri)"
