@@ -9,15 +9,40 @@
   <body>
     <main>
       <h1>Tiny Tasks</h1>
+
       <form id="add-form">
-        <label for="title" class="sr-only">New task</label>
-        <input id="title" placeholder="What needs doing?" maxlength="200" autocomplete="off" required />
-        <button type="submit">Add</button>
+        <div class="row">
+          <label for="title" class="sr-only">New task</label>
+          <input id="title" placeholder="What needs doing?" maxlength="200" autocomplete="off" required />
+          <button type="submit">Add</button>
+        </div>
+        <details id="add-dates">
+          <summary>Add dates and a reminder</summary>
+          <div class="dates">
+            <label>Start <input type="datetime-local" id="new-start" /></label>
+            <label>Due <input type="datetime-local" id="new-due" /></label>
+            <label>Remind me <input type="datetime-local" id="new-remind" /></label>
+          </div>
+        </details>
       </form>
+
       <p id="error" role="alert" hidden></p>
+
+      <div id="reminders" class="reminders">
+        <span id="reminder-status" class="muted"></span>
+        <button type="button" id="enable-reminders" class="link" hidden>Turn on reminders</button>
+      </div>
+      <ul id="alerts" class="alerts" aria-live="polite"></ul>
+
       <ul id="tasks"></ul>
       <p id="empty" class="muted" hidden>Nothing to do. Add a task above.</p>
       <p id="count" class="muted"></p>
+
+      <details id="history-box">
+        <summary>History</summary>
+        <ul id="history"></ul>
+        <p id="history-empty" class="muted" hidden>Nothing has happened yet.</p>
+      </details>
     </main>
     <script src="app.js"></script>
   </body>

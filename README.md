@@ -10,15 +10,15 @@ This repo is a practice ground for DevOps, built up one stage at a time (see [th
 
 ```
 src/
-  app.ts       the API: /healthz and /api/tasks, and serves public/
-  store.ts     where tasks are kept (in memory for now)
+  app.ts       the API: /healthz, /api/tasks and /api/history, and serves public/
+  store.ts     where tasks and their history are kept (in memory for now)
   server.ts    starts the app on PORT (default 3000)
 public/
   index.html   the web page
   app.js       the page's JavaScript (plain JS, no build step)
   style.css
 test/
-  app.test.ts  8 API tests
+  app.test.ts  13 API tests
 .github/workflows/
   ci.yml       typecheck, test and build on every push
 Dockerfile           builds the production image
@@ -62,9 +62,14 @@ Tasks are kept in memory, so restarting the app empties the list. Making them la
 |---|---|---|---|
 | `GET` | `/healthz` | | `200` and `{ "status": "ok" }` (for health checks) |
 | `GET` | `/api/tasks` | | `200` and a list of tasks |
-| `POST` | `/api/tasks` | `{ "title": "Buy milk" }` | `201` and the new task |
-| `PATCH` | `/api/tasks/:id` | `{ "done": true }` | `200` and the updated task |
+| `POST` | `/api/tasks` | `{ "title": "Buy milk", "startAt"?, "dueAt"?, "remindAt"? }` | `201` and the new task |
+| `PATCH` | `/api/tasks/:id` | any of `{ "done": true, "started": true, "startAt", "dueAt", "remindAt" }` | `200` and the updated task |
 | `DELETE` | `/api/tasks/:id` | | `204` |
+| `GET` | `/api/history` | | `200` and what happened to which task, newest first |
+
+Dates are ISO 8601 strings such as `"2026-12-31T17:00:00Z"`, stored in UTC. Send `null` to clear one. The due date must be after the start date. A task also records `startedAt` (set by `"started": true`) and `finishedAt` (set by `"done": true`).
+
+Reminders: the web page checks every 30 seconds and shows a browser notification when a task's reminder time or due time arrives. This only works while the page is open in a tab.
 
 Errors look like `{ "error": "Task not found." }`, with a `400` or `404` status.
 
