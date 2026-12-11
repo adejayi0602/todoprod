@@ -13,7 +13,7 @@ services:
       NODE_ENV: production
     restart: unless-stopped       # restart if it crashes, but not after you stop it
     healthcheck:                  # Docker marks the container "healthy" once the API answers
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/tasks"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/healthz"]
       interval: 30s
       timeout: 3s
       retries: 3

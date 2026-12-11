@@ -15,6 +15,11 @@ describe('Tiny Tasks API', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]);
   });
+  it('returns health status', async () => {
+    const res = await request(app).get('/healthz');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });   
+  });
 
   it('adds a task and lists it', async () => {
     const created = await request(app).post('/api/tasks').send({ title: '  Buy milk  ' });
