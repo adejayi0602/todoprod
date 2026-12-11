@@ -10,6 +10,12 @@ const MAX_TITLE = 200;
 export function createApp(store: TaskStore) {
   const app = express();
   app.use(express.json());
+
+  // GET /healthz → { "status": "ok" }
+  app.get('/healthz', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+
   app.use(express.static(PUBLIC_DIR));
 
   // GET /api/tasks → all tasks
