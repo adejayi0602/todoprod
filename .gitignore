@@ -8,3 +8,10 @@ coverage/
 .vscode/*
 .idea/*
 doc.txt
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+tfplan
+*.tfplan
