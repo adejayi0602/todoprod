@@ -4,7 +4,10 @@ A tiny to-do list: add tasks, tick them off, delete them. One small API and one 
 
 This repo is a practice ground for DevOps, built up one stage at a time (see [the roadmap](#devops-roadmap) below).
 
-**Live:** https://todoprod-0-2-0.onrender.com (released automatically from version tags, see [Deploy](#deploy))
+**Live:**
+
+- **Azure Container Apps:** https://todoprod.blackcliff-84da73ac.eastus.azurecontainerapps.io (built with Terraform, see [Deploy to Azure](#deploy-to-azure))
+- **Render:** https://todoprod-0-2-0.onrender.com (released automatically from version tags, see [Deploy to Render](#deploy-to-render))
 
 ## What's inside
 
@@ -22,12 +25,18 @@ test/
 .github/workflows/
   ci.yml       typecheck, test and build on every push
   release.yml  on a v*.*.* tag: test, build and push the image, deploy to Render
+infra/azure/         Terraform code for the Azure deployment
+  main.tf               the resource group, logs, environment and app
+  variables.tf          inputs: subscription, region and image
+  outputs.tf            prints the app's URL
+  backend.tf            where Terraform keeps its state
+  bootstrap-state.sh    creates the storage for that state (run once)
 Dockerfile           builds the production image
 docker-compose.yml   runs the image locally with a health check
 gclog.sh             logs Docker in to ghcr.io (asks for your token)
 ```
 
-Stack: Node.js 22, TypeScript, Express 5, Vitest + Supertest.
+Stack: Node.js 22, TypeScript, Express 5, Vitest + Supertest. Infrastructure: Docker, GitHub Actions, Terraform, Azure Container Apps, Render.
 
 ## Run it
 
@@ -76,7 +85,56 @@ Errors look like `{ "error": "Task not found." }`, with a `400` or `404` status.
 
 ## Deploy
 
-The app runs on [Render](https://render.com) as a free web service, from the Docker image on GitHub Container Registry. Render never sees the code: it pulls the image and runs it.
+The same Docker image runs in two places:
+
+| | Azure Container Apps | Render |
+|---|---|---|
+| Set up with | Terraform, in [infra/azure](infra/azure) | Render's dashboard |
+| New versions | by hand for now, with `terraform apply` | automatic, when a version tag is pushed |
+
+### Deploy to Azure
+
+Terraform creates four resources in East US, in the resource group `rg-todoprod`:
+
+| Resource | Name | What it's for |
+|---|---|---|
+| Resource group | `rg-todoprod` | holds everything below |
+| Log Analytics workspace | `log-todoprod` | stores the app's logs (30 days, at most 0.5 GB a day) |
+| Container Apps environment | `cae-todoprod` | where the app runs |
+| Container app | `todoprod` | the app: 0.25 vCPU, 0.5 GB memory, 0 to 1 copies |
+
+It stops completely when nobody is using it, which keeps the cost close to zero. It never runs more than one copy, because tasks are kept in memory.
+
+You need Terraform 1.6 or newer, the Azure CLI, and access to the subscription and the state storage.
+
+1. Sign in, and create `infra/azure/terraform.tfvars` (ignored by git) with your subscription ID:
+   ```sh
+   az login
+   ```
+   ```hcl
+   subscription_id = "<your subscription id>"
+   ```
+2. Preview the changes, then apply them:
+   ```sh
+   cd infra/azure
+   terraform init
+   terraform plan
+   terraform apply
+   ```
+3. Check that the app answers:
+   ```sh
+   curl -i "$(terraform output -raw url)/healthz"   # 200 and {"status":"ok"}
+   ```
+
+**To run a new version on Azure,** wait for the release workflow to push the image, change the default of `image` in `variables.tf` to the new version, then plan and apply. To roll back, do the same with the previous version.
+
+**Terraform's state** is kept in Azure Storage, in a separate resource group (`rg-tfstate`). To set this up in another subscription, remove `backend.tf`, run `./bootstrap-state.sh` once, then run `terraform init`.
+
+Change the Azure resources only through Terraform, not in the portal. Otherwise the next `terraform apply` can undo the change.
+
+### Deploy to Render
+
+The app also runs on [Render](https://render.com) as a free web service, from the Docker image on GitHub Container Registry. Render never sees the code: it pulls the image and runs it.
 
 Releases are **automatic**: pushing a version tag such as `v0.4.0` runs [release.yml](.github/workflows/release.yml), which tests, builds and pushes the image, then tells Render to deploy it.
 
@@ -133,15 +191,17 @@ Never reuse a version number that has already been released. Fix mistakes with a
 
 #### Release by hand (fallback)
 
-If GitHub Actions is down, you can still release from your Mac: run `./gclog.sh`, then `docker compose build`, tag the image as `ghcr.io/adejayi0602/todoprod:<version>` and `:latest`, push both, and set the new tag in Render's **Settings**.
+If GitHub Actions is down, you can still release to Render from your Mac: run `./gclog.sh`, then `docker compose build`, tag the image as `ghcr.io/adejayi0602/todoprod:<version>` and `:latest`, push both, and set the new tag in Render's **Settings**.
 
-### Roll back
+### Roll back on Render
 
 In Render's **Settings**, change the image tag back to the previous version (for example `0.2.0`) and deploy. Every released version stays on ghcr.io. Then fix the problem and release a new version as usual.
 
 ### Known limits
 
-- **The free plan sleeps** after about 15 minutes without visits. The next visit takes 30–60 seconds while it starts again.
+- **Render's free plan sleeps** after about 15 minutes without visits. The next visit takes 30–60 seconds while it starts again.
+- **Azure stops the app when idle.** The first visit after that takes longer while it starts again.
+- **Azure and Render don't share data.** Each has its own list of tasks.
 - **Tasks and history are kept in memory.** They're lost whenever the app restarts, sleeps or is redeployed. Stage 8 fixes this with PostgreSQL.
 - **Reminders only work while the page is open** in a browser tab.
 
@@ -149,7 +209,7 @@ In Render's **Settings**, change the image tag back to the previous version (for
 
 Do these in order. Each one is small, and each makes the next one possible.
 
-**Progress:** stages 3–6 are done, and releases deploy automatically (see [Deploy](#deploy)). From stage 7, `/healthz` is in.
+**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to Render automatically (see [Deploy](#deploy)). From stage 7, `/healthz` and the uptime check are in, and the runbook is still to come. Next: deploy to Azure automatically too.
 
 1. **Plan:** create 3–4 GitHub issues (one per stage below), add them to a project board, and protect `main` so changes go through pull requests.
 2. **Code:** do every change from here on in a branch, with a pull request that says `Closes #<issue>`.
