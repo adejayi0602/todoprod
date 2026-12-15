@@ -25,6 +25,7 @@ test/
 .github/workflows/
   ci.yml       typecheck, test and build on every push
   release.yml  on a v*.*.* tag: test, build and push the image, deploy to Render and Azure
+  infra.yml    on changes to infra/azure: plan on a pull request, apply on merge to main
 infra/azure/         Terraform code for the Azure deployment
   main.tf               the resource group, logs, environment and app
   variables.tf          inputs: subscription, region and image
@@ -106,7 +107,11 @@ Terraform creates four resources in East US, in the resource group `rg-todoprod`
 
 It stops completely when nobody is using it, which keeps the cost close to zero. It never runs more than one copy, because tasks are kept in memory.
 
-You need Terraform 1.6 or newer, the Azure CLI, and access to the subscription and the state storage.
+**Infrastructure changes** are applied by [infra.yml](.github/workflows/infra.yml). Change the files in `infra/azure`, open a pull request, and read the plan on the workflow run's Summary page. Merging to `main` applies it. The workflow refuses to delete or recreate anything; do that from your own machine.
+
+Pull requests use a read-only Azure identity. Only `main` and version tags can use the one that makes changes.
+
+**To run Terraform from your own machine,** you need Terraform 1.6 or newer, the Azure CLI, and access to the subscription and the state storage.
 
 1. Sign in, and create `infra/azure/terraform.tfvars` (ignored by git) with your subscription ID:
    ```sh
@@ -216,7 +221,7 @@ In Render's **Settings**, change the image tag back to the previous version (for
 
 Do these in order. Each one is small, and each makes the next one possible.
 
-**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to both automatically (see [Deploy](#deploy)). From stage 7, `/healthz` and the uptime check are in, and the runbook is still to come. Next: apply infrastructure changes automatically too.
+**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to both automatically (see [Deploy](#deploy)). From stage 7, `/healthz` and the uptime check are in, and the runbook is still to come. Infrastructure changes are planned and applied by GitHub Actions too.
 
 1. **Plan:** create 3–4 GitHub issues (one per stage below), add them to a project board, and protect `main` so changes go through pull requests.
 2. **Code:** do every change from here on in a branch, with a pull request that says `Closes #<issue>`.
