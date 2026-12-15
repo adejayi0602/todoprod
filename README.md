@@ -6,7 +6,7 @@ This repo is a practice ground for DevOps, built up one stage at a time (see [th
 
 **Live:**
 
-- **Azure Container Apps:** https://todoprod.blackcliff-84da73ac.eastus.azurecontainerapps.io (built with Terraform, see [Deploy to Azure](#deploy-to-azure))
+- **Azure Container Apps:** https://todoprod.blackcliff-84da73ac.eastus.azurecontainerapps.io (built with Terraform, released automatically from version tags, see [Deploy to Azure](#deploy-to-azure))
 - **Render:** https://todoprod-0-2-0.onrender.com (released automatically from version tags, see [Deploy to Render](#deploy-to-render))
 
 ## What's inside
@@ -24,13 +24,14 @@ test/
   app.test.ts  13 API tests
 .github/workflows/
   ci.yml       typecheck, test and build on every push
-  release.yml  on a v*.*.* tag: test, build and push the image, deploy to Render
+  release.yml  on a v*.*.* tag: test, build and push the image, deploy to Render and Azure
 infra/azure/         Terraform code for the Azure deployment
   main.tf               the resource group, logs, environment and app
   variables.tf          inputs: subscription, region and image
   outputs.tf            prints the app's URL
   backend.tf            where Terraform keeps its state
   bootstrap-state.sh    creates the storage for that state (run once)
+  setup-github-oidc.sh  lets GitHub Actions sign in to Azure without a password (run once)
 Dockerfile           builds the production image
 docker-compose.yml   runs the image locally with a health check
 gclog.sh             logs Docker in to ghcr.io (asks for your token)
@@ -90,7 +91,7 @@ The same Docker image runs in two places:
 | | Azure Container Apps | Render |
 |---|---|---|
 | Set up with | Terraform, in [infra/azure](infra/azure) | Render's dashboard |
-| New versions | by hand for now, with `terraform apply` | automatic, when a version tag is pushed |
+| New versions | automatic, when a version tag is pushed | automatic, when a version tag is pushed |
 
 ### Deploy to Azure
 
@@ -126,7 +127,13 @@ You need Terraform 1.6 or newer, the Azure CLI, and access to the subscription a
    curl -i "$(terraform output -raw url)/healthz"   # 200 and {"status":"ok"}
    ```
 
-**To run a new version on Azure,** wait for the release workflow to push the image, change the default of `image` in `variables.tf` to the new version, then plan and apply. To roll back, do the same with the previous version.
+**New versions** are deployed by [release.yml](.github/workflows/release.yml), not by Terraform: push a version tag, as described in [Release a new version](#release-a-new-version). The workflow signs in to Azure with a short-lived token (OIDC), so no Azure password is stored in GitHub. Terraform ignores which image is running, so it never undoes a release.
+
+**To roll back on Azure,** put the previous version back:
+
+```sh
+az containerapp update -n todoprod -g rg-todoprod --image ghcr.io/adejayi0602/todoprod:<previous version>
+```
 
 **Terraform's state** is kept in Azure Storage, in a separate resource group (`rg-tfstate`). To set this up in another subscription, remove `backend.tf`, run `./bootstrap-state.sh` once, then run `terraform init`.
 
@@ -209,7 +216,7 @@ In Render's **Settings**, change the image tag back to the previous version (for
 
 Do these in order. Each one is small, and each makes the next one possible.
 
-**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to Render automatically (see [Deploy](#deploy)). From stage 7, `/healthz` and the uptime check are in, and the runbook is still to come. Next: deploy to Azure automatically too.
+**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to both automatically (see [Deploy](#deploy)). From stage 7, `/healthz` and the uptime check are in, and the runbook is still to come. Next: apply infrastructure changes automatically too.
 
 1. **Plan:** create 3–4 GitHub issues (one per stage below), add them to a project board, and protect `main` so changes go through pull requests.
 2. **Code:** do every change from here on in a branch, with a pull request that says `Closes #<issue>`.
