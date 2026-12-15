@@ -37,6 +37,8 @@ jobs:
   release:
     needs: test                           # only release if the tests passed
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       IMAGE: ghcr.io/adejayi0602/todoprod
     steps:
@@ -75,3 +77,43 @@ jobs:
         run: |
           curl -fsS -X POST \
             "${{ secrets.RENDER_DEPLOY_HOOK_URL }}&imgURL=$(printf %s "$IMAGE:$VERSION" | jq -sRr @uri)"
+
+  deploy-azure:
+    needs: release                        # only after the image has been pushed
+    runs-on: ubuntu-latest
+    environment: production               # Azure only trusts this environment
+    permissions:
+      id-token: write                     # lets the job ask GitHub for its sign-in token
+    env:
+      APP: todoprod
+      RG: rg-todoprod
+      IMAGE: ghcr.io/adejayi0602/todoprod:${{ needs.release.outputs.version }}
+    steps:
+      - name: Sign in to Azure (no password)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Update the image
+        run: az containerapp update -n "$APP" -g "$RG" --image "$IMAGE" -o none
+
+      - name: Wait until the new version is ready
+        run: |
+          for attempt in {1..30}; do
+            LATEST=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestRevisionName -o tsv)
+            READY=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestReadyRevisionName -o tsv)
+            if [ "$LATEST" = "$READY" ]; then
+              echo "$READY is ready"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "$LATEST did not become ready" >&2
+          exit 1
+
+      - name: Check the live app
+        run: |
+          FQDN=$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)
+          curl -fsS --retry 5 --retry-delay 10 --retry-all-errors "https://$FQDN/healthz"
