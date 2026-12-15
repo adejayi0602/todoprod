@@ -6,6 +6,8 @@
 # app's resource group and the Terraform state storage.
 #
 # Usage:  ./infra/azure/setup-github-oidc.sh
+#         ACCESS=read GH_ENV=infra-plan APP_NAME=github-todoprod-plan \
+#           ./infra/azure/setup-github-oidc.sh     (can look, but not change)
 # Needs:  az login, and bootstrap-state.sh already run
 #
 # Safe to run again: it reuses whatever already exists.
@@ -17,6 +19,21 @@ GH_ENV="${GH_ENV:-production}"            # the GitHub environment to trust
 APP_RG="${APP_RG:-rg-todoprod}"
 STATE_RG="${STATE_RG:-rg-tfstate}"
 APP_NAME="${APP_NAME:-github-${REPO#*/}}"
+ACCESS="${ACCESS:-write}"                 # write = deploy, read = terraform plan only
+
+case "$ACCESS" in
+  write)
+    APP_ROLES=("Contributor")
+    STATE_ROLE="Storage Blob Data Contributor" ;;
+  read)
+    # Reader can't list an app's secrets, which terraform plan has to do.
+    # Container Apps Operator can, and it can't change the app's settings.
+    APP_ROLES=("Reader" "Container Apps Operator")
+    STATE_ROLE="Storage Blob Data Reader" ;;
+  *)
+    echo "ACCESS must be read or write, got: $ACCESS" >&2
+    exit 1 ;;
+esac
 
 # az may run in Docker, which would swallow the answer typed at the prompt below.
 az() { command az "$@" </dev/null; }
@@ -39,8 +56,9 @@ SA_ID=$(az storage account show -n "$SA" -g "$STATE_RG" --query id -o tsv)
 
 echo "Identity to create:  $APP_NAME"
 echo "Trusts only:         $SUBJECT"
-echo "Access:              Contributor on $APP_RG"
-echo "                     Storage Blob Data Contributor on $SA"
+echo "Access:"
+for role in "${APP_ROLES[@]}"; do echo "  $role on $APP_RG"; done
+echo "  $STATE_ROLE on $SA"
 read -r -p "Continue? [y/N] " answer
 [[ "$answer" == "y" || "$answer" == "Y" ]] || { echo "Stopped. Nothing was created."; exit 0; }
 
@@ -78,12 +96,14 @@ fi
 
 # --- 4. The access -----------------------------------------------------------
 echo "Giving it access..."
+for role in "${APP_ROLES[@]}"; do
+  az role assignment create \
+    --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal \
+    --role "$role" --scope "$APP_RG_ID" -o none
+done
 az role assignment create \
   --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal \
-  --role "Contributor" --scope "$APP_RG_ID" -o none
-az role assignment create \
-  --assignee-object-id "$SP_ID" --assignee-principal-type ServicePrincipal \
-  --role "Storage Blob Data Contributor" --scope "$SA_ID" -o none
+  --role "$STATE_ROLE" --scope "$SA_ID" -o none
 
 echo
 echo "Done. Add these as secrets in the '$GH_ENV' environment on GitHub:"
