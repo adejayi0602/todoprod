@@ -72,6 +72,12 @@ resource "azurerm_container_app" "app" {
     }
   }
 
+  # Releases choose the version (see release.yml), so Terraform leaves it alone.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
+
+  # How the internet reaches the app
   ingress {
     external_enabled = true
     target_port      = 3000
