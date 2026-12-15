@@ -1,0 +1,99 @@
+name: Infrastructure
+
+on:
+  pull_request:                             # a pull request: check and show the plan
+    paths: ["infra/azure/**", ".github/workflows/infra.yml"]
+  push:
+    branches: [main]                        # a merge to main: apply it
+    paths: ["infra/azure/**", ".github/workflows/infra.yml"]
+
+permissions:
+  contents: read                            # read the code, nothing else by default
+
+defaults:
+  run:
+    shell: bash                             # stop if any command in a line fails
+    working-directory: infra/azure
+
+env:
+  TF_IN_AUTOMATION: "true"                  # shorter messages, made for pipelines
+  TF_INPUT: "false"                         # never wait for someone to type an answer
+  TF_VERSION: "1.17.3"                      # the same version as on your Mac
+
+jobs:
+  check:                                    # needs no access to Azure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false          # keep Terraform's output unchanged
+      - name: Check the formatting
+        run: terraform fmt -check -diff
+      - name: Check the code
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+  plan:                                     # pull requests only: look, don't change
+    needs: check
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: infra-plan                 # the read-only identity
+    permissions:
+      contents: read
+      id-token: write                       # lets the job ask GitHub for its sign-in token
+    env:
+      ARM_USE_OIDC: "true"                  # Terraform signs in without a password
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Connect to the state
+        run: terraform init
+      - name: Show the plan
+        run: |
+          terraform plan -lock=false -no-color | tee plan.txt
+          { echo '```'; cat plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:                                    # main only: make the change
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production                 # the identity that may change things
+    concurrency: infra-apply                # never two applies at the same time
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Connect to the state
+        run: terraform init
+      - name: Save the plan
+        run: terraform plan -out=tfplan
+      - name: Stop if anything would be deleted
+        run: |
+          terraform show -json tfplan > plan.json
+          if jq -e 'any(.resource_changes[]?.change.actions[]; . == "delete")' plan.json > /dev/null; then
+            echo "This plan deletes or recreates something, so it was not applied." >&2
+            exit 1
+          fi
+      - name: Apply exactly that plan
+        run: terraform apply tfplan
