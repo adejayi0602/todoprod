@@ -14,7 +14,8 @@ This repo is a practice ground for DevOps, built up one stage at a time (see [th
 ```
 src/
   app.ts       the API: /healthz, /api/tasks and /api/history, and serves public/
-  store.ts     where tasks and their history are kept (in memory for now)
+  store.ts     what a task is, and the store that keeps tasks in memory
+  postgres-store.ts   keeps tasks in PostgreSQL instead
   server.ts    starts the app on PORT (default 3000)
 public/
   index.html   the web page
@@ -22,6 +23,7 @@ public/
   style.css
 test/
   app.test.ts  13 API tests
+  postgres.test.ts    5 tests with a real database (skipped without one)
 .github/workflows/
   ci.yml       typecheck, test and build on every push
   release.yml  on a v*.*.* tag: test, build and push the image, deploy to Render and Azure
@@ -34,12 +36,12 @@ infra/azure/         Terraform code for the Azure deployment
   bootstrap-state.sh    creates the storage for that state (run once)
   setup-github-oidc.sh  lets GitHub Actions sign in to Azure without a password (run once)
 Dockerfile           builds the production image
-docker-compose.yml   runs the image locally with a health check
+docker-compose.yml   runs the app and a PostgreSQL database locally
 RUNBOOK.md           what to do when the live app has a problem
 gclog.sh             logs Docker in to ghcr.io (asks for your token)
 ```
 
-Stack: Node.js 22, TypeScript, Express 5, Vitest + Supertest. Infrastructure: Docker, GitHub Actions, Terraform, Azure Container Apps, Render.
+Stack: Node.js 22, TypeScript, Express 5, PostgreSQL 18 (local only), Vitest + Supertest. Infrastructure: Docker, GitHub Actions, Terraform, Azure Container Apps, Render.
 
 ## Run it
 
@@ -50,12 +52,23 @@ npm install
 npm run dev          # http://localhost:3000, restarts when you change code
 ```
 
-Or run it in Docker, the same way it runs in production:
+This keeps tasks in memory, so they're lost when the app restarts.
+
+### With a database
+
+Docker Compose runs the production image together with PostgreSQL, so tasks survive a restart. The first time, create a password for the database (git ignores this file):
+
+```sh
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
+```
+
+PostgreSQL reads the password only when it creates the database, so don't change it afterwards.
 
 ```sh
 docker compose up -d --build   # http://localhost:3000
 docker compose ps              # shows (healthy) once /healthz answers
-docker compose down            # stop it
+docker compose down            # stop it, and keep the tasks
+docker compose down -v         # stop it, and DELETE the tasks
 ```
 
 ## Other commands
@@ -67,7 +80,22 @@ docker compose down            # stop it
 | `npm run build` | Compiles TypeScript to `dist/` |
 | `npm start` | Runs the compiled app (after `npm run build`) |
 
-Tasks are kept in memory, so restarting the app empties the list. Making them last is stage 8 of the roadmap.
+To also run the database tests, give them an empty database of their own. **They delete everything in it,** so don't use the one with your tasks:
+
+```sh
+docker compose exec db createdb -U tasks tasks_test
+source .env
+TEST_DATABASE_URL="postgres://tasks:$POSTGRES_PASSWORD@localhost:5432/tasks_test" npm test
+```
+
+CI runs them on every push.
+
+## Settings
+
+| Environment variable | What it does | Default |
+|---|---|---|
+| `PORT` | The port the app listens on | `3000` |
+| `DATABASE_URL` | The PostgreSQL database to keep tasks in | not set: tasks are kept in memory |
 
 ## API
 
@@ -215,14 +243,14 @@ In Render's **Settings**, change the image tag back to the previous version (for
 - **Render's free plan sleeps** after about 15 minutes without visits. The next visit takes 30–60 seconds while it starts again.
 - **Azure stops the app when idle.** The first visit after that takes longer while it starts again.
 - **Azure and Render don't share data.** Each has its own list of tasks.
-- **Tasks and history are kept in memory.** They're lost whenever the app restarts, sleeps or is redeployed. Stage 8 fixes this with PostgreSQL.
+- **Azure and Render keep tasks and history in memory.** They're lost whenever the app restarts, sleeps or is redeployed. Only the local Docker Compose setup uses PostgreSQL, to avoid paying for a database.
 - **Reminders only work while the page is open** in a browser tab.
 
 ## DevOps roadmap
 
 Do these in order. Each one is small, and each makes the next one possible.
 
-**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to both automatically (see [Deploy](#deploy)). Stage 7 is done too: `/healthz`, the uptime check and the [runbook](RUNBOOK.md). Infrastructure changes are planned and applied by GitHub Actions too.
+**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to both automatically (see [Deploy](#deploy)). Stage 7 is done too: `/healthz`, the uptime check and the [runbook](RUNBOOK.md). Stage 8 is done locally, with Docker Compose. Infrastructure changes are planned and applied by GitHub Actions too.
 
 1. **Plan:** create 3–4 GitHub issues (one per stage below), add them to a project board, and protect `main` so changes go through pull requests.
 2. **Code:** do every change from here on in a branch, with a pull request that says `Closes #<issue>`.

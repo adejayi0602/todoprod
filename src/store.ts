@@ -1,5 +1,5 @@
-// Where tasks are kept. For now, in memory: restarting the app empties the list and the history.
-// Later you can write a PostgresTaskStore with the same methods and swap it in, without touching app.ts.
+// What a task is, and where tasks are kept. MemoryTaskStore keeps them in memory: restarting the app empties it.
+// PostgresTaskStore (postgres-store.ts) has the same methods and keeps them in a database. server.ts picks one.
 
 export type Task = {
   id: number;
