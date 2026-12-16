@@ -35,6 +35,7 @@ infra/azure/         Terraform code for the Azure deployment
   setup-github-oidc.sh  lets GitHub Actions sign in to Azure without a password (run once)
 Dockerfile           builds the production image
 docker-compose.yml   runs the image locally with a health check
+RUNBOOK.md           what to do when the live app has a problem
 gclog.sh             logs Docker in to ghcr.io (asks for your token)
 ```
 
@@ -221,7 +222,7 @@ In Render's **Settings**, change the image tag back to the previous version (for
 
 Do these in order. Each one is small, and each makes the next one possible.
 
-**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to both automatically (see [Deploy](#deploy)). From stage 7, `/healthz` and the uptime check are in, and the runbook is still to come. Infrastructure changes are planned and applied by GitHub Actions too.
+**Progress:** stages 3–6 are done. The app runs on Azure and Render, and releases deploy to both automatically (see [Deploy](#deploy)). Stage 7 is done too: `/healthz`, the uptime check and the [runbook](RUNBOOK.md). Infrastructure changes are planned and applied by GitHub Actions too.
 
 1. **Plan:** create 3–4 GitHub issues (one per stage below), add them to a project board, and protect `main` so changes go through pull requests.
 2. **Code:** do every change from here on in a branch, with a pull request that says `Closes #<issue>`.
